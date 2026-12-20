@@ -44,15 +44,73 @@ function emptySession(mode){return {name:"",rank:mode==="post"?"0":"1",location:
 const sessions={post:emptySession("post"),patrol:emptySession("patrol")};
 let active="post";
 let lastRenderedKey="";
+// Unlock Web Audio from a user click; never play a tone just for starting a timer.
+let audioContext=null,soundEnabled=true;
+try{soundEnabled=localStorage.getItem("codd-report-sound")!=="off"}catch{}
+function updateSoundControls(){
+ $("sound-toggle").checked=soundEnabled;
+ $("sound-test").disabled=!soundEnabled;
+}
+function unlockAudio(){
+ if(!soundEnabled)return null;
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!Audio)return null;
+  if(!audioContext||audioContext.state==="closed")audioContext=new Audio();
+  if(audioContext.state!=="running")audioContext.resume().catch(()=>{});
+  return audioContext;
+ }catch{return null}
+}
+function playReportAlert(){
+ if(!soundEnabled)return;
+ const ctx=unlockAudio();if(!ctx)return;
+ const play=()=>{
+  if(!soundEnabled||ctx.state!=="running")return;
+  try{
+   const now=ctx.currentTime+.015;
+   [660,880].forEach((frequency,i)=>{
+    const start=now+i*.18,osc=ctx.createOscillator(),gain=ctx.createGain();
+    osc.type="sine";osc.frequency.value=frequency;
+    gain.gain.setValueAtTime(.001,start);
+    gain.gain.exponentialRampToValueAtTime(.075,start+.025);
+    gain.gain.exponentialRampToValueAtTime(.001,start+.15);
+    osc.connect(gain);gain.connect(ctx.destination);
+    osc.start(start);osc.stop(start+.16);
+   });
+  }catch{}
+ };
+ if(ctx.state==="running")play();else ctx.resume().then(play).catch(()=>{});
+}
+function checkReportAlerts(now=Date.now()){
+ let due=false;
+ for(const session of Object.values(sessions)){
+  const run=session.run;
+  if(!run||run.preview||run.stopped!==null)continue;
+  const {ready}=timing(run,now);
+  if(ready>(run.notifiedReady??1)){run.notifiedReady=ready;due=true;}
+ }
+ if(due)playReportAlert();
+}
+$("sound-toggle").addEventListener("change",()=>{
+ soundEnabled=$("sound-toggle").checked;
+ try{localStorage.setItem("codd-report-sound",soundEnabled?"on":"off")}catch{}
+ updateSoundControls();if(soundEnabled)unlockAudio();
+});
+$("sound-test").addEventListener("click",()=>{
+ if(!unlockAudio()){toast("Звук недоступен в этом браузере.");return;}
+ playReportAlert();
+});
+updateSoundControls();
+
 function equipmentRule(mode,rank,location){
- if(mode==="post"&&Number(rank)===0)return Number(location)===2?1:2;
+ if(mode==="post")return Number(rank)>=4?3:Number(location)===2?1:2;
  if(mode==="patrol")return Number(rank)>=4?3:2;
  return null;
 }
 const uniformInfo={
  1:{title:"Первая форма",context:"Для поста «Холл»"},
  2:{title:"Вторая форма",context:"Пост вне холла / обычный патруль"},
- 3:{title:"Третья форма",context:"Патруль: старший инспектор и выше"}
+ 3:{title:"Третья форма (с фуражкой)",context:"Старший инспектор и выше"}
 };
 let equipmentContext="";
 function equipmentConfirmed(){
@@ -71,7 +129,7 @@ function updateEquipmentCheck(reset=false){
   const info=uniformInfo[rule],photo="assets/uniform-"+rule+".webp";
   if($("uniform-image").getAttribute("src")!==photo)$("uniform-image").src=photo;
   $("uniform-image").alt=info.title;$("uniform-title").textContent=info.title;
-  $("uniform-context").textContent=active==="post"?"Пост: "+locations[Number(loc)].name:rule===3?"Старший инспектор и выше":"Патруль";
+  $("uniform-context").textContent=(active==="post"?"Пост: "+locations[Number(loc)].name:"Патруль")+(rule===3?" · Старший инспектор и выше":"");
  }
  const confirmed=equipmentConfirmed();
  $("equipment-status").textContent=confirmed?"Проверка пройдена. Можно продолжить.":"Подтвердите оба пункта, чтобы продолжить.";
@@ -121,20 +179,38 @@ function reportSequence(mode,rank,name,place,crew,duration){
   return {minute,label:first?"Начало":last?"Завершение":"Промежуточный",text:`${formatRank(rank)} ${name} | ${action} | Состав: ${crew} | Состояние стабильное. ${minute} минут`};
  });
 }
-function startDuty(preview=false){if(!equipmentConfirmed()){toast("Подтвердите, что надеты нужная форма и боди-камера.");return}if(!$("duty-form").reportValidity())return;saveDutyForm();const s=sessions[active];if(s.run&&!s.run.preview&&!s.run.stopped&&Date.now()<s.run.start+s.run.duration*60000&&!confirm("Таймер уже идёт. Начать заново?"))return;const duration=Number(s.duration==="custom"?s.custom:s.duration);if(!Number.isInteger(duration)||duration<1||duration>1440){toast("Введите длительность от 1 до 1440 минут.");return}const name=s.name.trim();if(!name){$("duty-name").focus();toast("Укажите фамилию сотрудника.");return}const entries=reportSequence(active,ranks[Number(s.rank)],name,locations[Number(s.location)].word,s.crew,duration);s.run={entries,duration,start:Date.now(),preview,stopped:null,id:Date.now()};lastRenderedKey="";refreshDuty();toast(preview?"Шаблоны сформированы":"Таймер запущен")}
+function startDuty(preview=false){if(!equipmentConfirmed()){toast("Подтвердите, что надеты нужная форма и боди-камера.");return}if(!$("duty-form").reportValidity())return;saveDutyForm();const s=sessions[active];if(s.run&&!s.run.preview&&!s.run.stopped&&Date.now()<s.run.start+s.run.duration*60000&&!confirm("Таймер уже идёт. Начать заново?"))return;const duration=Number(s.duration==="custom"?s.custom:s.duration);if(!Number.isInteger(duration)||duration<1||duration>1440){toast("Введите длительность от 1 до 1440 минут.");return}const name=s.name.trim();if(!name){$("duty-name").focus();toast("Укажите фамилию сотрудника.");return}const entries=reportSequence(active,ranks[Number(s.rank)],name,locations[Number(s.location)].word,s.crew,duration);if(!preview)unlockAudio();s.run={entries,duration,start:Date.now(),preview,stopped:null,endedEarly:false,id:Date.now(),notifiedReady:1};lastRenderedKey="";refreshDuty();toast(preview?"Шаблоны сформированы":"Таймер запущен")}
 $("duty-form").addEventListener("submit",e=>{e.preventDefault();startDuty(false)});
 $("preview-duty").addEventListener("click",()=>startDuty(true));
 $("reset-duty").addEventListener("click",()=>{if(sessions[active].run&&!confirm("Очистить данные, таймер и доклады?"))return;sessions[active]=emptySession(active);loadDutyForm(active)});
 function hhmmss(seconds){return [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,"0")).join(":")}
-function timing(run){const elapsed=run.preview?run.duration*60:Math.min(run.duration*60,Math.max(0,Math.floor(((run.stopped??Date.now())-run.start)/1000)));return {elapsed,ready:run.entries.filter(item=>item.minute*60<=elapsed).length,complete:elapsed===run.duration*60}}
+function timing(run,now=Date.now()){
+ const elapsed=run.preview?run.duration*60:Math.min(run.duration*60,Math.max(0,Math.floor(((run.stopped??now)-run.start)/1000)));
+ return {elapsed,ready:run.entries.filter(item=>item.minute*60<=elapsed).length,complete:!!run.endedEarly||elapsed===run.duration*60};
+}
+function finishRunEarly(run,now=Date.now()){
+ if(!run||run.preview||run.stopped!==null||timing(run,now).complete)return false;
+ const {elapsed}=timing(run,now),minute=Math.floor(elapsed/60);
+ const last=run.entries[run.entries.length-1];
+ const end={...last,minute,text:last.text.replace(/ \d+ минут$/, ` ${minute} минут`)};
+ // Keep every already available report, including the initial report at zero minutes.
+ run.entries=run.entries.filter(entry=>entry.label!=="Завершение"&&entry.minute*60<=elapsed).concat(end);
+ run.stopped=now;
+ run.endedEarly=true;
+ return true;
+}
 function refreshDuty(){if(active==="promotion")return;const run=sessions[active].run;const output=$("duty-output");
  if(!run){$("timer-state").textContent="Ожидание";$("timer-readout").textContent="00:00:00";$("timer-next").textContent="Заступите, чтобы запустить таймер";$("progress").style.width="0%";$("report-count").textContent="0 / 0";$("copy-available").disabled=true;$("copy-available").textContent="Копировать готовые";$("stop-timer").hidden=true;if(lastRenderedKey!=="empty"){const empty=el("div","empty");empty.append(el("span","empty-icon","▤"),el("strong","","Докладов пока нет"),el("p","","Заполните данные и начните несение службы."));output.replaceChildren(empty);lastRenderedKey="empty"}return}
- const {elapsed,ready,complete}=timing(run);$("timer-readout").textContent=hhmmss(run.preview?0:elapsed);$("timer-state").textContent=run.preview?"Режим шаблонов":complete?"Завершено":run.stopped?"Остановлено":"На службе";$("timer-next").textContent=run.preview?`Все шаблоны на ${run.duration} мин`:complete?"Все доклады доступны":run.stopped?"Таймер остановлен":`Следующий доклад через ${hhmmss(run.entries[ready].minute*60-elapsed)}`;$("progress").style.width=(elapsed/(run.duration*60)*100)+"%";$("report-count").textContent=ready+" / "+run.entries.length;$("copy-available").disabled=ready===0;$("copy-available").textContent=run.preview?"Копировать все":"Копировать готовые";$("stop-timer").hidden=run.preview||complete||!!run.stopped;
+ const {elapsed,ready,complete}=timing(run);$("timer-readout").textContent=hhmmss(run.preview?0:elapsed);$("timer-state").textContent=run.preview?"Режим шаблонов":run.endedEarly?"Завершено досрочно":complete?"Завершено":"На службе";$("timer-next").textContent=run.preview?`Все шаблоны на ${run.duration} мин`:run.endedEarly?"Финальный доклад готов":complete?"Все доклады доступны":`Следующий доклад через ${hhmmss(run.entries[ready].minute*60-elapsed)}`;$("progress").style.width=(elapsed/(run.duration*60)*100)+"%";$("report-count").textContent=ready+" / "+run.entries.length;$("copy-available").disabled=ready===0;$("copy-available").textContent=run.preview?"Копировать все":"Копировать готовые";$("stop-timer").hidden=run.preview||complete||!!run.stopped;
  const key=[run.id,ready,active,run.stopped].join(":");if(key===lastRenderedKey)return;lastRenderedKey=key;output.replaceChildren();const fragment=document.createDocumentFragment();run.entries.forEach((entry,i)=>{const isReady=i<ready,row=el("div","report-row "+(isReady?"ready":"pending")),body=el("div","report-text"),meta=el("small","",`${entry.minute} мин · ${entry.label}${isReady?"":" · Ожидается"}`),p=el("p","",entry.text),button=el("button","copy-row","Копировать");button.type="button";button.disabled=!isReady;button.addEventListener("click",()=>copyText(entry.text));body.append(meta,p);row.append(body,button);fragment.append(row)});output.append(fragment)
 }
 $("copy-available").addEventListener("click",()=>{const r=sessions[active]?.run;if(r)copyText(r.entries.slice(0,timing(r).ready).map(x=>x.text).join("\n"))});
-$("stop-timer").addEventListener("click",()=>{const r=sessions[active]?.run;if(r&&confirm("Остановить таймер? Уже готовые доклады сохранятся.")){r.stopped=Date.now();lastRenderedKey="";refreshDuty()}});
-setInterval(refreshDuty,500);
+$("stop-timer").addEventListener("click",()=>{
+ const r=sessions[active]?.run;
+ if(finishRunEarly(r)){lastRenderedKey="";refreshDuty();toast(active==="post"?"Пост завершён. Финальный доклад готов.":"Патруль завершён. Финальный доклад готов.");}
+});
+setInterval(()=>{checkReportAlerts();refreshDuty()},500);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkReportAlerts();refreshDuty()}});
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")}
 $("date").value=localDate();
 function refreshRanks(){const dept=$("department").value;optionList($("current-rank"),ranks.map((r,i)=>({value:i,label:r})).filter(x=>dept==="academy"?x.value<2:x.value>=2&&x.value<6));refreshRequirements()}
@@ -154,7 +230,7 @@ $("department").addEventListener("change",refreshRanks);$("current-rank").addEve
 const line="-----------------------------------------------  Рапорт   -----------------------------------------------------";
 const border="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
 const hosts="Pixsafe / Fotora / Yapix / Imgur / Google Диск / Яндекс Диск";
-function recipients(dept){return departments[dept].recipients.map(id=>"**@"+id+"**").join(" ")}
+function recipients(dept){return departments[dept].recipients.map(id=>"<@&"+id+">").join(" ")}
 function promotionText(data){
  const {dept,current,name,passport,date,signature,links,stars,starLink,extra}=data;
  const from=formatRank(ranks[current]),to=formatRank(ranks[current+1]);

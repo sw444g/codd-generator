@@ -27,3 +27,7 @@
 .equipment-check.confirmed .equipment-status{color:var(--green-strong)}
 @media(max-width:1120px) and (min-width:901px){.equipment-content{grid-template-columns:84px minmax(0,1fr);gap:8px}.equipment-check{padding:10px}.uniform-preview img{height:160px}.equipment-option{padding:9px 5px}}
 @media(max-width:360px){.equipment-content{grid-template-columns:85px minmax(0,1fr);gap:8px}.uniform-preview img{height:160px}.equipment-option{padding:9px 5px}}
+.finish-duty{color:var(--danger);min-height:36px;font-size:13px;padding:8px 11px;text-align:center;border-color:var(--line)}
+.finish-duty:hover{border-color:var(--danger);background:var(--input)}
+
+.sound-controls{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;margin-top:12px}.sound-controls .check{font-size:13px;font-weight:500;color:var(--muted)}.sound-controls .text-btn{font-size:13px;white-space:nowrap}

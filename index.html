@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ГКУ «ЦОДД» — Генератор докладов</title>
+<meta name="description" content="Генератор докладов для постов, патрулей и рапортов на повышение.">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+ <a class="brand" href="#post" aria-label="ГКУ ЦОДД, главная"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span><b>ГКУ «ЦОДД»</b><small>Служебные документы · RP</small></span></a>
+ <nav aria-label="Разделы">
+  <button class="nav active" data-tab="post"><span class="nav-icon">⌗</span>Генератор поста</button>
+  <button class="nav" data-tab="patrol"><span class="nav-icon">◎</span>Генератор патруля</button>
+  <button class="nav" data-tab="promotion"><span class="nav-icon">▤</span>Отчет на повышение</button>
+ </nav>
+ <div class="sidebar-bottom"><span class="sidebar-caption">Рабочие шаблоны для RP</span><button id="theme" class="theme-button" type="button" aria-label="Переключить тему">☀ Светлая тема</button></div>
+</aside>
+<main>
+<header class="topbar"><div><span class="org-label">Центр организации дорожного движения</span><h1 id="page-title">Генератор поста</h1></div><div class="top-status"><span class="status-dot"></span>Локальный режим</div></header>
+<section id="duty-page">
+ <div class="section-head" id="post-selection-head"><div><h2>Выберите пост</h2><p>Места несения службы</p></div><span id="selected-post" class="small-tag">КПП</span></div>
+ <div class="post-grid" id="post-grid" aria-label="Места постов"></div>
+ <div class="workspace-grid">
+  <section class="panel setup">
+   <div class="panel-head"><div><h2 id="duty-settings-title">Настройка поста</h2><p>Данные для докладов в рацию</p></div></div>
+   <form id="duty-form">
+    <label>Должность<select id="duty-rank" required></select></label>
+    <label>Фамилия сотрудника<input id="duty-name" placeholder="Например, Яблочкин" required maxlength="80" autocomplete="off"></label>
+    <label id="location-label">Пост<select id="location"></select></label>
+    <div class="inline-fields"><label>Состав<select id="crew"></select></label>
+    <label>Продолжительность, мин<select id="duration"><option value="30">30 минут</option><option value="60" selected>60 минут</option><option value="90">90 минут</option><option value="120">120 минут</option><option value="180">180 минут</option><option value="custom">Своё значение</option></select></label></div>
+    <label id="custom-label" hidden>Количество минут<input id="custom-duration" type="number" min="1" max="1440" step="1" placeholder="Например, 75"></label>
+    <label>Статус<div class="fixed-value"><span class="status-dot"></span>Состояние стабильное.</div></label>
+    <fieldset id="equipment-check" class="equipment-check" hidden>
+     <legend>Проверка перед выходом</legend>
+     <div class="equipment-content">
+      <button type="button" class="uniform-preview" id="uniform-zoom" aria-label="Увеличить фотографию формы"><img id="uniform-image" alt="Необходимая форма"><span>Увеличить фото</span></button>
+      <div class="equipment-items">
+       <div><strong id="uniform-title"></strong><p id="uniform-context"></p></div>
+       <label class="equipment-option"><input id="uniform-confirm" type="checkbox" disabled><span>Та ли форма надета?</span></label>
+       <label class="equipment-option"><input id="camera-confirm" type="checkbox" disabled><span>Надета ли боди-камера?</span></label>
+      </div>
+     </div>
+     <p id="equipment-status" class="equipment-status" role="status" aria-live="polite">Подтвердите оба пункта, чтобы продолжить.</p>
+    </fieldset>
+    <div class="form-actions"><button class="primary" type="submit" id="start-button">Заступить на пост</button><button type="button" class="secondary" id="reset-duty">Очистить</button></div>
+    <button class="text-btn" type="button" id="preview-duty">Сформировать все шаблоны без таймера</button>
+   </form>
+  </section>
+  <section class="panel reports">
+   <div class="panel-head"><div><h2 id="duty-report-title">Доклады поста</h2><p>Начало, каждые 10 минут и завершение</p></div><button class="secondary small" id="copy-available" disabled>Копировать готовые</button></div>
+   <div class="timer-card"><div><span class="timer-label" id="timer-state">Ожидание</span><strong id="timer-readout">00:00:00</strong></div><div class="timer-side"><span id="timer-next">Заступите, чтобы запустить таймер</span><button class="text-btn" id="stop-timer" hidden>Остановить</button></div><div class="progress-track"><div id="progress"></div></div></div>
+   <div class="list-summary" id="list-summary"><span>Доклады</span><span id="report-count">0 / 0</span></div>
+   <div id="duty-output" class="report-list"><div class="empty"><span class="empty-icon">▤</span><strong>Докладов пока нет</strong><p>Заполните данные и начните несение службы.</p></div></div>
+  </section>
+ </div>
+</section>
+<section id="promotion-page" hidden>
+ <div class="promotion-grid">
+  <section class="panel promotion-settings">
+   <div class="panel-head"><div><h2>Параметры повышения</h2><p>Выберите подразделение и должность</p></div></div>
+   <form id="promotion-form">
+    <label>Подразделение<select id="department"><option value="academy">Академия / Курсанты (ДУП)</option><option value="dod">ДОД — Департамент организации движения</option><option value="dtn">ДТН — Департамент технического надзора</option></select></label>
+    <label>Текущая должность<select id="current-rank"></select></label>
+    <label>Целевая должность<div id="target-rank" class="fixed-value target"></div></label>
+    <div id="requirements" class="requirements"></div>
+    <div class="divider"></div>
+    <h3>Данные сотрудника</h3>
+    <label>Фамилия Имя<input id="full-name" placeholder="Яблочкин Иван" required maxlength="120"></label>
+    <label>Паспорт (игровой ID)<input id="passport" placeholder="Ваш игровой ID" required maxlength="40"></label>
+    <div class="inline-fields"><label>Дата<input id="date" type="date" required></label><label>Подпись<input id="signature" placeholder="Ваша подпись" required maxlength="100"></label></div>
+    <div class="divider"></div>
+    <h3>Фиксация выполненной работы</h3>
+    <p class="helper">Загрузите материалы на удобный фотохостинг и вставьте ссылки.</p>
+    <div class="host-links"><a href="https://pixsafe.online/" target="_blank" rel="noopener">Pixsafe</a><a href="https://fotora.ru/" target="_blank" rel="noopener">Fotora</a><a href="https://yapx.ru/upload" target="_blank" rel="noopener">Yapix</a><a href="https://imgur.com/upload" target="_blank" rel="noopener">Imgur</a><a href="https://drive.google.com/" target="_blank" rel="noopener">Google Диск</a><a href="https://disk.yandex.ru/" target="_blank" rel="noopener">Яндекс Диск</a></div>
+    <div id="evidence"></div>
+    <div class="form-actions"><button class="primary" type="submit">Сформировать рапорт</button><button class="secondary" id="reset-promotion" type="button">Очистить</button></div>
+   </form>
+  </section>
+  <section class="panel promotion-output">
+   <div class="panel-head"><div><h2>Готовый рапорт</h2><p>Текст можно редактировать перед копированием</p></div><button class="secondary small" id="copy-promotion" type="button" disabled>Копировать</button></div>
+   <textarea id="promotion-output" spellcheck="false" aria-label="Готовый рапорт" placeholder="Здесь появится рапорт на повышение."></textarea>
+   <div class="output-note">Перед отправкой проверьте данные, требования и ссылки на материалы.</div>
+  </section>
+ </div>
+</section>
+<footer>ГКУ «ЦОДД» · Неофициальный инструмент для RP</footer>
+</main>
+</div>
+<dialog id="image-dialog"><div class="image-top"><strong id="image-caption"></strong><button class="secondary" id="close-image" type="button">Закрыть</button></div><img id="image-full" alt=""></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body></html>

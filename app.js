@@ -1,0 +1,172 @@
+"use strict";
+const $=id=>document.getElementById(id);
+const ranks=["Стажёр","Помощник инспектора","Младший инспектор","Инспектор","Старший инспектор","Ведущий инспектор","Главный инспектор"];
+const locations=[
+ {name:"КПП",word:"КПП",img:"kpp.webp"},
+ {name:"ВПП",word:"ВПП",img:"vpp.webp"},
+ {name:"Холл",word:"холл",img:"hall.webp"},
+ {name:"Вход/выход",word:"вход/выход",img:"entry.webp"},
+ {name:"Боксы",word:"боксы",img:"boxes.webp"}
+];
+const titles={post:"Генератор поста",patrol:"Генератор патруля",promotion:"Отчет на повышение"};
+const departments={
+ academy:{name:"Департамент Управления Персоналом",recipients:["1423685600275464282","1423685604432023683"]},
+ dod:{name:"Департамент организации движения",recipients:["1423685598815719436","1423685603505082493"]},
+ dtn:{name:"Департамент Технического Надзора",recipients:["1434600768706445484","1434593546664546435"]}
+};
+const academyRequirements=[
+ [
+ ["Прочитать вводную лекцию и сдать экзамен","Вводная лекция и экзамен"],
+ ["Прочитать лекцию и сдать экзамен по Внутреннему уставу ГКУ ЦОДД","Экзамен по Внутреннему уставу ГКУ ЦОДД"],
+ ["Сдать экзамен по Правилам дорожного движения","Экзамен по Правилам дорожного движения"],
+ ["Отстоять пост 60 минут с отписками в рацию каждые 10 минут","Пост 60 минут"],
+ ["Пройти Главный Экзамен ГКУ ЦОДД","Главный экзамен ГКУ ЦОДД"]
+ ],
+ [
+ ["Сдать экзамен по ФЗ об организации дорожного движения №99","Экзамен по ФЗ об организации дорожного движения №99"],
+ ["Пройти лекцию и сдать экзамен по правилам поставок","Лекция и экзамен по правилам поставок"],
+ ["Пройти лекцию и сдать экзамен по криминальным событиям","Лекция и экзамен по криминальным событиям"],
+ ["Провести патруль 60 минут с отписками в рацию каждые 10 минут, с любым сотрудником ЦОДД от должности Младший инспектор [3]","Патруль 60 минут"]
+ ]
+];
+const starThresholds={2:1500,3:2500,4:5000,5:7000};
+const formatRank=rank=>rank==="Стажёр"?"Стажер":rank;
+function optionList(el,items,selected){el.replaceChildren();items.forEach(item=>{const option=document.createElement("option");option.value=String(item.value);option.textContent=item.label;el.append(option)});if(selected!==undefined)el.value=String(selected)}
+function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
+let toastTimeout;
+function toast(message){$("toast").textContent=message;$("toast").classList.add("show");clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$("toast").classList.remove("show"),2400)}
+async function copyText(value){if(!value)return;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(value)}else{const t=el("textarea");t.value=value;t.style.position="fixed";t.style.left="-9999px";document.body.append(t);t.select();const ok=document.execCommand("copy");t.remove();if(!ok)throw new Error("copy")}toast("Скопировано")}catch{toast("Не удалось скопировать. Выделите текст вручную.")}}
+function setTheme(theme){document.documentElement.dataset.theme=theme;$("theme").textContent=theme==="dark"?"☀ Светлая тема":"☾ Тёмная тема";try{localStorage.setItem("codd-theme",theme)}catch{}}
+try{setTheme(localStorage.getItem("codd-theme")==="light"?"light":"dark")}catch{setTheme("dark")}
+$("theme").addEventListener("click",()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark"));
+
+function emptySession(mode){return {name:"",rank:mode==="post"?"0":"1",location:"0",crew:"1",duration:"60",custom:"",run:null}}
+const sessions={post:emptySession("post"),patrol:emptySession("patrol")};
+let active="post";
+let lastRenderedKey="";
+function equipmentRule(mode,rank,location){
+ if(mode==="post"&&Number(rank)===0)return Number(location)===2?1:2;
+ if(mode==="patrol")return Number(rank)>=4?3:2;
+ return null;
+}
+const uniformInfo={
+ 1:{title:"Первая форма",context:"Для поста «Холл»"},
+ 2:{title:"Вторая форма",context:"Пост вне холла / обычный патруль"},
+ 3:{title:"Третья форма",context:"Патруль: старший инспектор и выше"}
+};
+let equipmentContext="";
+function equipmentConfirmed(){
+ const rule=equipmentRule(active,$("duty-rank").value,$("location").value);
+ return rule===null||($("uniform-confirm").checked&&$("camera-confirm").checked);
+}
+function updateEquipmentCheck(reset=false){
+ const rank=$("duty-rank").value,loc=$("location").value;
+ const rule=equipmentRule(active,rank,loc),required=rule!==null;
+ const context=[active,rank,active==="post"?loc:"",rule].join(":");
+ if(reset||context!==equipmentContext){$("uniform-confirm").checked=false;$("camera-confirm").checked=false;}
+ equipmentContext=context;
+ $("equipment-check").hidden=!required;
+ for(const id of ["uniform-confirm","camera-confirm"]){$(id).disabled=!required;$(id).required=required}
+ if(required){
+  const info=uniformInfo[rule],photo="assets/uniform-"+rule+".webp";
+  if($("uniform-image").getAttribute("src")!==photo)$("uniform-image").src=photo;
+  $("uniform-image").alt=info.title;$("uniform-title").textContent=info.title;
+  $("uniform-context").textContent=active==="post"?"Пост: "+locations[Number(loc)].name:rule===3?"Старший инспектор и выше":"Патруль";
+ }
+ const confirmed=equipmentConfirmed();
+ $("equipment-status").textContent=confirmed?"Проверка пройдена. Можно продолжить.":"Подтвердите оба пункта, чтобы продолжить.";
+ $("equipment-check").classList.toggle("confirmed",required&&confirmed);
+ $("start-button").disabled=!confirmed;
+ $("preview-duty").disabled=!confirmed;
+}
+$("uniform-confirm").addEventListener("change",()=>updateEquipmentCheck());
+$("camera-confirm").addEventListener("change",()=>updateEquipmentCheck());
+$("uniform-zoom").addEventListener("click",()=>{
+ $("image-caption").textContent=$("uniform-title").textContent;
+ $("image-full").src=$("uniform-image").src;$("image-full").alt=$("uniform-image").alt;
+ $("image-dialog").showModal();
+});
+function saveDutyForm(){if(active==="promotion")return;const s=sessions[active];s.name=$("duty-name").value;s.rank=$("duty-rank").value;s.location=$("location").value;s.crew=$("crew").value;s.duration=$("duration").value;s.custom=$("custom-duration").value}
+function updateCustom(){const custom=$("duration").value==="custom";$("custom-label").hidden=!custom;$("custom-duration").required=custom}
+function locationCards(){
+ const container=$("post-grid");container.replaceChildren();
+ locations.forEach((location,i)=>{
+  const card=el("article","post-card");card.dataset.post=String(i);
+  const control=el("button","post-select");control.type="button";control.setAttribute("aria-label",`Выбрать пост ${location.name}`);
+  const img=el("img");img.src="assets/"+location.img;img.alt=location.name;img.loading="eager";
+  const label=el("div","post-text");label.append(el("span","post-number",String(i+1).padStart(2,"0")),el("span","",location.name));control.append(img,label);
+  control.addEventListener("click",()=>{$("location").value=String(i);saveDutyForm();updateLocationCards();updateEquipmentCheck()});
+  const zoom=el("button","zoom","⤢");zoom.type="button";zoom.setAttribute("aria-label",`Увеличить фото: ${location.name}`);
+  zoom.addEventListener("click",()=>{$("image-caption").textContent=location.name;$("image-full").src=img.src;$("image-full").alt=location.name;$("image-dialog").showModal()});
+  card.append(control,zoom);container.append(card);
+ });
+}
+function updateLocationCards(){const i=Number($("location").value);document.querySelectorAll(".post-card").forEach(card=>{const current=Number(card.dataset.post)===i;card.classList.toggle("selected",current);card.querySelector(".post-select").setAttribute("aria-pressed",String(current))});$("selected-post").textContent=locations[i]?.name??"КПП"}
+$("close-image").addEventListener("click",()=>$("image-dialog").close());
+$("image-dialog").addEventListener("click",e=>{if(e.target===$("image-dialog"))$("image-dialog").close()});
+optionList($("location"),locations.map((l,i)=>({value:i,label:l.name})),0);locationCards();
+function loadDutyForm(mode){const s=sessions[mode],isPost=mode==="post";optionList($("duty-rank"),ranks.map((r,i)=>({label:r,value:i})).filter(x=>isPost||x.value>0),s.rank);optionList($("crew"),Array.from({length:isPost?2:4},(_,i)=>({label:String(i+1),value:i+1})),s.crew);$("duty-name").value=s.name;$("location").value=s.location;$("duration").value=s.duration;$("custom-duration").value=s.custom;updateCustom();$("post-selection-head").hidden=!isPost;$("post-grid").hidden=!isPost;$("location-label").hidden=!isPost;$("duty-settings-title").textContent=isPost?"Настройка поста":"Настройка патруля";$("duty-report-title").textContent=isPost?"Доклады поста":"Доклады патруля";$("start-button").textContent=isPost?"Заступить на пост":"Заступить в патруль";updateLocationCards();updateEquipmentCheck(true);lastRenderedKey="";refreshDuty()}
+function selectTab(tab){if(!titles[tab])tab="post";saveDutyForm();active=tab;document.querySelectorAll(".nav").forEach(b=>{b.classList.toggle("active",b.dataset.tab===tab);if(b.dataset.tab===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});$("page-title").textContent=titles[tab];$("duty-page").hidden=tab==="promotion";$("promotion-page").hidden=tab!=="promotion";if(tab!=="promotion")loadDutyForm(tab);if(location.hash!=="#"+tab)history.replaceState(null,"","#"+tab)}
+document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>selectTab(b.dataset.tab)));
+window.addEventListener("hashchange",()=>selectTab(location.hash.slice(1)));
+$("location").addEventListener("change",()=>{saveDutyForm();updateLocationCards();updateEquipmentCheck()});
+$("duration").addEventListener("change",()=>{saveDutyForm();updateCustom()});
+$("duty-rank").addEventListener("change",()=>{saveDutyForm();updateEquipmentCheck()});
+$("duty-name").addEventListener("input",()=>{if($("uniform-confirm").checked||$("camera-confirm").checked)updateEquipmentCheck(true)});
+function reportSequence(mode,rank,name,place,crew,duration){
+ const minutes=[0];for(let n=10;n<duration;n+=10)minutes.push(n);minutes.push(duration);
+ return minutes.map((minute,i)=>{
+  const first=i===0,last=i===minutes.length-1;
+  let action=mode==="post"?(first?"Заступил на пост "+place:last?"Покинул пост "+place:"На посту "+place):(first?"Заступил в патруль":last?"Закончил патруль":"В патруле");
+  return {minute,label:first?"Начало":last?"Завершение":"Промежуточный",text:`${formatRank(rank)} ${name} | ${action} | Состав: ${crew} | Состояние стабильное. ${minute} минут`};
+ });
+}
+function startDuty(preview=false){if(!equipmentConfirmed()){toast("Подтвердите, что надеты нужная форма и боди-камера.");return}if(!$("duty-form").reportValidity())return;saveDutyForm();const s=sessions[active];if(s.run&&!s.run.preview&&!s.run.stopped&&Date.now()<s.run.start+s.run.duration*60000&&!confirm("Таймер уже идёт. Начать заново?"))return;const duration=Number(s.duration==="custom"?s.custom:s.duration);if(!Number.isInteger(duration)||duration<1||duration>1440){toast("Введите длительность от 1 до 1440 минут.");return}const name=s.name.trim();if(!name){$("duty-name").focus();toast("Укажите фамилию сотрудника.");return}const entries=reportSequence(active,ranks[Number(s.rank)],name,locations[Number(s.location)].word,s.crew,duration);s.run={entries,duration,start:Date.now(),preview,stopped:null,id:Date.now()};lastRenderedKey="";refreshDuty();toast(preview?"Шаблоны сформированы":"Таймер запущен")}
+$("duty-form").addEventListener("submit",e=>{e.preventDefault();startDuty(false)});
+$("preview-duty").addEventListener("click",()=>startDuty(true));
+$("reset-duty").addEventListener("click",()=>{if(sessions[active].run&&!confirm("Очистить данные, таймер и доклады?"))return;sessions[active]=emptySession(active);loadDutyForm(active)});
+function hhmmss(seconds){return [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,"0")).join(":")}
+function timing(run){const elapsed=run.preview?run.duration*60:Math.min(run.duration*60,Math.max(0,Math.floor(((run.stopped??Date.now())-run.start)/1000)));return {elapsed,ready:run.entries.filter(item=>item.minute*60<=elapsed).length,complete:elapsed===run.duration*60}}
+function refreshDuty(){if(active==="promotion")return;const run=sessions[active].run;const output=$("duty-output");
+ if(!run){$("timer-state").textContent="Ожидание";$("timer-readout").textContent="00:00:00";$("timer-next").textContent="Заступите, чтобы запустить таймер";$("progress").style.width="0%";$("report-count").textContent="0 / 0";$("copy-available").disabled=true;$("copy-available").textContent="Копировать готовые";$("stop-timer").hidden=true;if(lastRenderedKey!=="empty"){const empty=el("div","empty");empty.append(el("span","empty-icon","▤"),el("strong","","Докладов пока нет"),el("p","","Заполните данные и начните несение службы."));output.replaceChildren(empty);lastRenderedKey="empty"}return}
+ const {elapsed,ready,complete}=timing(run);$("timer-readout").textContent=hhmmss(run.preview?0:elapsed);$("timer-state").textContent=run.preview?"Режим шаблонов":complete?"Завершено":run.stopped?"Остановлено":"На службе";$("timer-next").textContent=run.preview?`Все шаблоны на ${run.duration} мин`:complete?"Все доклады доступны":run.stopped?"Таймер остановлен":`Следующий доклад через ${hhmmss(run.entries[ready].minute*60-elapsed)}`;$("progress").style.width=(elapsed/(run.duration*60)*100)+"%";$("report-count").textContent=ready+" / "+run.entries.length;$("copy-available").disabled=ready===0;$("copy-available").textContent=run.preview?"Копировать все":"Копировать готовые";$("stop-timer").hidden=run.preview||complete||!!run.stopped;
+ const key=[run.id,ready,active,run.stopped].join(":");if(key===lastRenderedKey)return;lastRenderedKey=key;output.replaceChildren();const fragment=document.createDocumentFragment();run.entries.forEach((entry,i)=>{const isReady=i<ready,row=el("div","report-row "+(isReady?"ready":"pending")),body=el("div","report-text"),meta=el("small","",`${entry.minute} мин · ${entry.label}${isReady?"":" · Ожидается"}`),p=el("p","",entry.text),button=el("button","copy-row","Копировать");button.type="button";button.disabled=!isReady;button.addEventListener("click",()=>copyText(entry.text));body.append(meta,p);row.append(body,button);fragment.append(row)});output.append(fragment)
+}
+$("copy-available").addEventListener("click",()=>{const r=sessions[active]?.run;if(r)copyText(r.entries.slice(0,timing(r).ready).map(x=>x.text).join("\n"))});
+$("stop-timer").addEventListener("click",()=>{const r=sessions[active]?.run;if(r&&confirm("Остановить таймер? Уже готовые доклады сохранятся.")){r.stopped=Date.now();lastRenderedKey="";refreshDuty()}});
+setInterval(refreshDuty,500);
+function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")}
+$("date").value=localDate();
+function refreshRanks(){const dept=$("department").value;optionList($("current-rank"),ranks.map((r,i)=>({value:i,label:r})).filter(x=>dept==="academy"?x.value<2:x.value>=2&&x.value<6));refreshRequirements()}
+function labelInput(label,id,attrs={}){const l=el("label","",label),input=el("input");input.id=id;Object.entries(attrs).forEach(([k,v])=>{if(v===true)input.setAttribute(k,"");else input.setAttribute(k,String(v))});l.append(input);return l}
+function refreshRequirements(){const dept=$("department").value,current=Number($("current-rank").value);$("target-rank").textContent=ranks[current+1];const req=$("requirements"),evidence=$("evidence");req.replaceChildren();evidence.replaceChildren();
+ if(dept==="academy"){
+  req.append(el("b","","Требования для повышения"));const ol=el("ol");academyRequirements[current].forEach(([requirement,label],i)=>{ol.append(el("li","",requirement));evidence.append(labelInput(`${i+1}. ${label}`,"evidence-"+i,{type:"url",placeholder:"https://...",required:true}))});req.append(ol)
+ }else{
+  const need=starThresholds[current];req.append(el("b","",`Необходимо: ${need.toLocaleString("ru-RU")} ⭐`),el("p","","Телефон → фракция → список участников → скрин количества звёзд."));
+  evidence.append(labelInput("Количество звёзд","stars",{type:"number",min:0,step:1,placeholder:String(need),required:true}),labelInput("Ссылка на фиксацию","star-link",{type:"url",placeholder:"https://...",required:true}));
+  const warn=el("div","warning");warn.id="star-warning";warn.hidden=true;evidence.append(warn);$("stars").addEventListener("input",()=>{const value=$("stars").value;warn.hidden=!value||Number(value)>=need;warn.textContent=`Для повышения требуется не менее ${need} звёзд.`});
+  if(dept==="dod"){const area=el("div","additionals"),checkLabel=el("label","check"),check=el("input");check.type="checkbox";check.id="include-extra";checkLabel.append(check,document.createTextNode("Есть дополнительная работа"));const another=el("div");another.id="promo-extra";another.hidden=true;another.append(labelInput("Звёзды за дополнительную работу","extra-stars",{type:"number",min:0,step:1,placeholder:"Например, 300"}),labelInput("Ссылка на дополнительную работу","extra-link",{type:"url",placeholder:"https://..."}),labelInput("Вид дополнительной работы","extra-kind",{placeholder:"Например, участие в мероприятии"}));area.append(checkLabel,another);evidence.append(area);check.addEventListener("change",()=>{another.hidden=!check.checked;Array.from(another.querySelectorAll("input")).forEach(input=>input.required=check.checked)})}
+ }
+ $("promotion-output").value="";$("copy-promotion").disabled=true;
+}
+$("department").addEventListener("change",refreshRanks);$("current-rank").addEventListener("change",refreshRequirements);
+const line="-----------------------------------------------  Рапорт   -----------------------------------------------------";
+const border="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
+const hosts="Pixsafe / Fotora / Yapix / Imgur / Google Диск / Яндекс Диск";
+function recipients(dept){return departments[dept].recipients.map(id=>"**@"+id+"**").join(" ")}
+function promotionText(data){
+ const {dept,current,name,passport,date,signature,links,stars,starLink,extra}=data;
+ const from=formatRank(ranks[current]),to=formatRank(ranks[current+1]);
+ const who=recipients(dept);
+ if(dept==="academy")return [line,"На рассмотрение заявки на повышении в должности","",`Кому: ${who}`,"",`От: Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, находящийся в должности ${from} Департамента Управления Персоналом ГКУ "ЦОДД", прошу рассмотреть мой рапорт о повышении в должности с ${from} на ${to}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю фиксацию выполненной работы: ссылки на материалы (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="dod")return [border,"РАПОРТ","о рассмотрении заявки на повышение в должности",border,"",`Кому: ${who}`,"",`От: ${from}, ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении в должности «${to}».`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...(extra?["","В том числе за дополнительную работу:",`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`]:[]),"",`С уважением, ${name}, ${from}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ return [line,"На рассмотрение заявки на повышении в должности","",`Кому: ${who}`,"",`От: Должность: ${from}`,`ФИ: ${name}`,"",`Я, "${name}", с номером паспорта "${passport}" Департамента Технического Надзора ГКУ "ЦОДД" прошу рассмотреть мой рапорт о повышении на должность "${to}". Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь далее выполнять свои должностные обязанности и поставленные мне задачи в штатном режиме.`,"",`К рапорту прилагаю фиксацию выполненной работы: ${stars} ⭐ - ${starLink} (фотохостинги: ${hosts}):`,"",`С уважением, ${name}, ${from}.`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+}
+$("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],stars,starLink,extra;if(dept==="academy"){links=academyRequirements[current].map((_,i)=>$("evidence-"+i).value.trim())}else{stars=$("stars").value;starLink=$("star-link").value.trim();if(dept==="dod"&&$("include-extra").checked)extra={stars:$("extra-stars").value,link:$("extra-link").value.trim(),kind:$("extra-kind").value.trim()}}$("promotion-output").value=promotionText({dept,current,name,passport,signature,date,links,stars,starLink,extra});$("copy-promotion").disabled=false;toast("Рапорт сформирован")});
+$("copy-promotion").addEventListener("click",()=>copyText($("promotion-output").value));
+$("promotion-output").addEventListener("input",()=>{$("copy-promotion").disabled=!$("promotion-output").value.trim()});
+$("reset-promotion").addEventListener("click",()=>{$("promotion-form").reset();$("date").value=localDate();refreshRanks();toast("Форма очищена")});
+refreshRanks();
+// Первая загрузка. Сначала загружаем настройки, чтобы не записать пустые поля.
+loadDutyForm("post");selectTab(location.hash.slice(1)||"post");

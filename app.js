@@ -29,6 +29,18 @@ const academyRequirements=[
  ["Провести патруль 60 минут с отписками в рацию каждые 10 минут, с любым сотрудником ЦОДД от должности Младший инспектор [3]","Патруль 60 минут"]
  ]
 ];
+const NEWS_URL="https://discord.com/channels/1423685511364481074/1423686006829224026";
+function newsMessageLink(value){
+ try{const u=new URL(value);return u.protocol==="https:"&&["discord.com","www.discord.com","discordapp.com"].includes(u.hostname)&&/^\/channels\/1423685511364481074\/1423686006829224026\/\d+\/?$/.test(u.pathname)}catch{return false}
+}
+function newsHelp(text){
+ const p=el("p","news-help",text+" ");const a=el("a","","Новости");a.href=NEWS_URL;a.target="_blank";a.rel="noopener noreferrer";p.append(a,document.createTextNode("."));return p
+}
+function validateNewsInput(input){
+ const valid=!input.value.trim()||newsMessageLink(input.value.trim());
+ input.setCustomValidity(valid?"":"Вставьте ссылку на конкретное сообщение из раздела «Новости».");
+ return valid
+}
 const starThresholds={2:1500,3:2500,4:5000,5:7000};
 const formatRank=rank=>rank==="Стажёр"?"Стажер":rank;
 function optionList(el,items,selected){el.replaceChildren();items.forEach(item=>{const option=document.createElement("option");option.value=String(item.value);option.textContent=item.label;el.append(option)});if(selected!==undefined)el.value=String(selected)}
@@ -44,6 +56,25 @@ function emptySession(mode){return {name:"",rank:mode==="post"?"0":"1",location:
 const sessions={post:emptySession("post"),patrol:emptySession("patrol")};
 let active="post";
 let lastRenderedKey="";
+function isDutyRunning(mode=active,now=Date.now()){
+ const run=sessions[mode]?.run;
+ return !!run&&!run.preview&&run.stopped===null&&!timing(run,now).complete;
+}
+function applyDutyLock(){
+ if(active==="promotion")return;
+ const locked=isDutyRunning();
+ $("duty-lock-note").hidden=!locked;
+ for(const id of ["duty-rank","duty-name","location","crew","duration","custom-duration","reset-duty","uniform-zoom"]){
+  $(id).disabled=locked;
+ }
+ document.querySelectorAll(".post-select,.post-card .zoom").forEach(button=>button.disabled=locked);
+ for(const id of ["uniform-confirm","camera-confirm"])$(id).disabled=locked;
+ $("start-button").disabled=locked||!equipmentConfirmed();
+ $("preview-duty").disabled=locked||!equipmentConfirmed();
+ $("duty-form").classList.toggle("duty-locked",locked);
+ $("post-grid").classList.toggle("duty-locked",locked);
+}
+
 // Unlock Web Audio from a user click; never play a tone just for starting a timer.
 let audioContext=null,soundEnabled=true;
 try{soundEnabled=localStorage.getItem("codd-report-sound")!=="off"}catch{}
@@ -121,7 +152,7 @@ function updateEquipmentCheck(reset=false){
  const rank=$("duty-rank").value,loc=$("location").value;
  const rule=equipmentRule(active,rank,loc),required=rule!==null;
  const context=[active,rank,active==="post"?loc:"",rule].join(":");
- if(reset||context!==equipmentContext){$("uniform-confirm").checked=false;$("camera-confirm").checked=false;}
+ if(reset||context!==equipmentContext){$("uniform-confirm").checked=isDutyRunning();$("camera-confirm").checked=isDutyRunning();}
  equipmentContext=context;
  $("equipment-check").hidden=!required;
  for(const id of ["uniform-confirm","camera-confirm"]){$(id).disabled=!required;$(id).required=required}
@@ -134,17 +165,17 @@ function updateEquipmentCheck(reset=false){
  const confirmed=equipmentConfirmed();
  $("equipment-status").textContent=confirmed?"Проверка пройдена. Можно продолжить.":"Подтвердите оба пункта, чтобы продолжить.";
  $("equipment-check").classList.toggle("confirmed",required&&confirmed);
- $("start-button").disabled=!confirmed;
- $("preview-duty").disabled=!confirmed;
+ applyDutyLock();
 }
 $("uniform-confirm").addEventListener("change",()=>updateEquipmentCheck());
 $("camera-confirm").addEventListener("change",()=>updateEquipmentCheck());
 $("uniform-zoom").addEventListener("click",()=>{
+ if(isDutyRunning())return;
  $("image-caption").textContent=$("uniform-title").textContent;
  $("image-full").src=$("uniform-image").src;$("image-full").alt=$("uniform-image").alt;
  $("image-dialog").showModal();
 });
-function saveDutyForm(){if(active==="promotion")return;const s=sessions[active];s.name=$("duty-name").value;s.rank=$("duty-rank").value;s.location=$("location").value;s.crew=$("crew").value;s.duration=$("duration").value;s.custom=$("custom-duration").value}
+function saveDutyForm(){if(active==="promotion"||isDutyRunning())return;const s=sessions[active];s.name=$("duty-name").value;s.rank=$("duty-rank").value;s.location=$("location").value;s.crew=$("crew").value;s.duration=$("duration").value;s.custom=$("custom-duration").value}
 function updateCustom(){const custom=$("duration").value==="custom";$("custom-label").hidden=!custom;$("custom-duration").required=custom}
 function locationCards(){
  const container=$("post-grid");container.replaceChildren();
@@ -153,9 +184,9 @@ function locationCards(){
   const control=el("button","post-select");control.type="button";control.setAttribute("aria-label",`Выбрать пост ${location.name}`);
   const img=el("img");img.src="assets/"+location.img;img.alt=location.name;img.loading="eager";
   const label=el("div","post-text");label.append(el("span","post-number",String(i+1).padStart(2,"0")),el("span","",location.name));control.append(img,label);
-  control.addEventListener("click",()=>{$("location").value=String(i);saveDutyForm();updateLocationCards();updateEquipmentCheck()});
+  control.addEventListener("click",()=>{if(isDutyRunning())return;$("location").value=String(i);saveDutyForm();updateLocationCards();updateEquipmentCheck()});
   const zoom=el("button","zoom","⤢");zoom.type="button";zoom.setAttribute("aria-label",`Увеличить фото: ${location.name}`);
-  zoom.addEventListener("click",()=>{$("image-caption").textContent=location.name;$("image-full").src=img.src;$("image-full").alt=location.name;$("image-dialog").showModal()});
+  zoom.addEventListener("click",()=>{if(isDutyRunning())return;$("image-caption").textContent=location.name;$("image-full").src=img.src;$("image-full").alt=location.name;$("image-dialog").showModal()});
   card.append(control,zoom);container.append(card);
  });
 }
@@ -179,10 +210,10 @@ function reportSequence(mode,rank,name,place,crew,duration){
   return {minute,label:first?"Начало":last?"Завершение":"Промежуточный",text:`${formatRank(rank)} ${name} | ${action} | Состав: ${crew} | Состояние стабильное. ${minute} минут`};
  });
 }
-function startDuty(preview=false){if(!equipmentConfirmed()){toast("Подтвердите, что надеты нужная форма и боди-камера.");return}if(!$("duty-form").reportValidity())return;saveDutyForm();const s=sessions[active];if(s.run&&!s.run.preview&&!s.run.stopped&&Date.now()<s.run.start+s.run.duration*60000&&!confirm("Таймер уже идёт. Начать заново?"))return;const duration=Number(s.duration==="custom"?s.custom:s.duration);if(!Number.isInteger(duration)||duration<1||duration>1440){toast("Введите длительность от 1 до 1440 минут.");return}const name=s.name.trim();if(!name){$("duty-name").focus();toast("Укажите фамилию сотрудника.");return}const entries=reportSequence(active,ranks[Number(s.rank)],name,locations[Number(s.location)].word,s.crew,duration);if(!preview)unlockAudio();s.run={entries,duration,start:Date.now(),preview,stopped:null,endedEarly:false,id:Date.now(),notifiedReady:1};lastRenderedKey="";refreshDuty();toast(preview?"Шаблоны сформированы":"Таймер запущен")}
+function startDuty(preview=false){if(active==="promotion"||isDutyRunning()){toast("Сначала завершите текущую службу.");return}if(!equipmentConfirmed()){toast("Подтвердите, что надеты нужная форма и боди-камера.");return}if(!$("duty-form").reportValidity())return;saveDutyForm();const s=sessions[active];const duration=Number(s.duration==="custom"?s.custom:s.duration);if(!Number.isInteger(duration)||duration<1||duration>1440){toast("Введите длительность от 1 до 1440 минут.");return}const name=s.name.trim();if(!name){$("duty-name").focus();toast("Укажите фамилию сотрудника.");return}const entries=reportSequence(active,ranks[Number(s.rank)],name,locations[Number(s.location)].word,s.crew,duration);if(!preview)unlockAudio();s.run={entries,duration,start:Date.now(),preview,stopped:null,endedEarly:false,id:Date.now(),notifiedReady:1};lastRenderedKey="";refreshDuty();toast(preview?"Шаблоны сформированы":"Таймер запущен")}
 $("duty-form").addEventListener("submit",e=>{e.preventDefault();startDuty(false)});
 $("preview-duty").addEventListener("click",()=>startDuty(true));
-$("reset-duty").addEventListener("click",()=>{if(sessions[active].run&&!confirm("Очистить данные, таймер и доклады?"))return;sessions[active]=emptySession(active);loadDutyForm(active)});
+$("reset-duty").addEventListener("click",()=>{if(isDutyRunning())return;if(sessions[active].run&&!confirm("Очистить данные, таймер и доклады?"))return;sessions[active]=emptySession(active);loadDutyForm(active)});
 function hhmmss(seconds){return [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,"0")).join(":")}
 function timing(run,now=Date.now()){
  const elapsed=run.preview?run.duration*60:Math.min(run.duration*60,Math.max(0,Math.floor(((run.stopped??now)-run.start)/1000)));
@@ -199,7 +230,7 @@ function finishRunEarly(run,now=Date.now()){
  run.endedEarly=true;
  return true;
 }
-function refreshDuty(){if(active==="promotion")return;const run=sessions[active].run;const output=$("duty-output");
+function refreshDuty(){if(active==="promotion")return;applyDutyLock();const run=sessions[active].run;const output=$("duty-output");
  if(!run){$("timer-state").textContent="Ожидание";$("timer-readout").textContent="00:00:00";$("timer-next").textContent="Заступите, чтобы запустить таймер";$("progress").style.width="0%";$("report-count").textContent="0 / 0";$("copy-available").disabled=true;$("copy-available").textContent="Копировать готовые";$("stop-timer").hidden=true;if(lastRenderedKey!=="empty"){const empty=el("div","empty");empty.append(el("span","empty-icon","▤"),el("strong","","Докладов пока нет"),el("p","","Заполните данные и начните несение службы."));output.replaceChildren(empty);lastRenderedKey="empty"}return}
  const {elapsed,ready,complete}=timing(run);$("timer-readout").textContent=hhmmss(run.preview?0:elapsed);$("timer-state").textContent=run.preview?"Режим шаблонов":run.endedEarly?"Завершено досрочно":complete?"Завершено":"На службе";$("timer-next").textContent=run.preview?`Все шаблоны на ${run.duration} мин`:run.endedEarly?"Финальный доклад готов":complete?"Все доклады доступны":`Следующий доклад через ${hhmmss(run.entries[ready].minute*60-elapsed)}`;$("progress").style.width=(elapsed/(run.duration*60)*100)+"%";$("report-count").textContent=ready+" / "+run.entries.length;$("copy-available").disabled=ready===0;$("copy-available").textContent=run.preview?"Копировать все":"Копировать готовые";$("stop-timer").hidden=run.preview||complete||!!run.stopped;
  const key=[run.id,ready,active,run.stopped].join(":");if(key===lastRenderedKey)return;lastRenderedKey=key;output.replaceChildren();const fragment=document.createDocumentFragment();run.entries.forEach((entry,i)=>{const isReady=i<ready,row=el("div","report-row "+(isReady?"ready":"pending")),body=el("div","report-text"),meta=el("small","",`${entry.minute} мин · ${entry.label}${isReady?"":" · Ожидается"}`),p=el("p","",entry.text),button=el("button","copy-row","Копировать");button.type="button";button.disabled=!isReady;button.addEventListener("click",()=>copyText(entry.text));body.append(meta,p);row.append(body,button);fragment.append(row)});output.append(fragment)
@@ -217,29 +248,85 @@ function refreshRanks(){const dept=$("department").value;optionList($("current-r
 function labelInput(label,id,attrs={}){const l=el("label","",label),input=el("input");input.id=id;Object.entries(attrs).forEach(([k,v])=>{if(v===true)input.setAttribute(k,"");else input.setAttribute(k,String(v))});l.append(input);return l}
 function refreshRequirements(){const dept=$("department").value,current=Number($("current-rank").value);$("target-rank").textContent=ranks[current+1];const req=$("requirements"),evidence=$("evidence");req.replaceChildren();evidence.replaceChildren();
  if(dept==="academy"){
-  req.append(el("b","","Требования для повышения"));const ol=el("ol");academyRequirements[current].forEach(([requirement,label],i)=>{ol.append(el("li","",requirement));evidence.append(labelInput(`${i+1}. ${label}`,"evidence-"+i,{type:"url",placeholder:"https://...",required:true}))});req.append(ol)
+  req.append(el("b","","Требования для повышения"));const ol=el("ol");
+  academyRequirements[current].forEach(([requirement,label],i)=>{
+   const replaceable=label==="Пост 60 минут"||label==="Патруль 60 минут";
+   ol.append(el("li","",requirement+(replaceable?" или участие в мероприятии из раздела «Новости».":"")));
+   if(!replaceable){evidence.append(labelInput(`${i+1}. ${label}`,"evidence-"+i,{type:"url",placeholder:"https://...",required:true}));return}
+   const group=el("div","event-option"),choiceLabel=el("label","",`${i+1}. ${label} или мероприятие`),choice=el("select");choice.id="evidence-mode-"+i;
+   optionList(choice,[{value:"duty",label},{value:"event",label:"Участие в мероприятии"}]);choiceLabel.append(choice);
+   const linkLabel=labelInput("Ссылка на фиксацию","evidence-"+i,{type:"url",placeholder:"https://...",required:true});
+   const help=newsHelp("Скопируйте ссылку на сообщение с мероприятием из раздела");help.hidden=true;
+   const input=linkLabel.querySelector("input");
+   function sync(){
+    const isEvent=choice.value==="event";
+    linkLabel.firstChild.textContent=isEvent?"Ссылка на мероприятие":"Ссылка на фиксацию";
+    input.placeholder=isEvent?NEWS_URL+"/…":"https://...";
+    help.hidden=!isEvent;
+    if(isEvent)validateNewsInput(input);else input.setCustomValidity("");
+   }
+   choice.addEventListener("change",()=>{input.value="";sync()});input.addEventListener("input",sync);
+   group.append(choiceLabel,linkLabel,help);evidence.append(group);sync()
+  });req.append(ol)
  }else{
   const need=starThresholds[current];req.append(el("b","",`Необходимо: ${need.toLocaleString("ru-RU")} ⭐`),el("p","","Телефон → фракция → список участников → скрин количества звёзд."));
   evidence.append(labelInput("Количество звёзд","stars",{type:"number",min:0,step:1,placeholder:String(need),required:true}),labelInput("Ссылка на фиксацию","star-link",{type:"url",placeholder:"https://...",required:true}));
   const warn=el("div","warning");warn.id="star-warning";warn.hidden=true;evidence.append(warn);$("stars").addEventListener("input",()=>{const value=$("stars").value;warn.hidden=!value||Number(value)>=need;warn.textContent=`Для повышения требуется не менее ${need} звёзд.`});
-  if(dept==="dod"){const area=el("div","additionals"),checkLabel=el("label","check"),check=el("input");check.type="checkbox";check.id="include-extra";checkLabel.append(check,document.createTextNode("Есть дополнительная работа"));const another=el("div");another.id="promo-extra";another.hidden=true;another.append(labelInput("Звёзды за дополнительную работу","extra-stars",{type:"number",min:0,step:1,placeholder:"Например, 300"}),labelInput("Ссылка на дополнительную работу","extra-link",{type:"url",placeholder:"https://..."}),labelInput("Вид дополнительной работы","extra-kind",{placeholder:"Например, участие в мероприятии"}));area.append(checkLabel,another);evidence.append(area);check.addEventListener("change",()=>{another.hidden=!check.checked;Array.from(another.querySelectorAll("input")).forEach(input=>input.required=check.checked)})}
+  const area=el("div","additionals"),checkLabel=el("label","check"),check=el("input");
+  check.type="checkbox";check.id="include-extra";checkLabel.append(check,document.createTextNode("Есть дополнительная работа"));
+  const another=el("div");another.id="promo-extra";another.hidden=true;
+  const typeLabel=el("label","","Вид дополнительной работы"),type=el("select");type.id="extra-type";
+  optionList(type,[{value:"event",label:"Участие в мероприятии из «Новостей»"},{value:"other",label:"Другая дополнительная работа"}]);typeLabel.append(type);
+  const extraStars=labelInput("Звёзды за дополнительную работу","extra-stars",{type:"number",min:0,step:1,placeholder:"Например, 300"});
+  const extraLink=labelInput("Ссылка на мероприятие","extra-link",{type:"url",placeholder:NEWS_URL+"/…"});
+  const extraKind=labelInput("Описание дополнительной работы","extra-kind",{placeholder:"Укажите вид работы"});
+  const help=newsHelp("За участие в мероприятиях начисляются дополнительные звёзды. Скопируйте ссылку на сообщение из раздела");
+  const totalHelp=el("p","news-help","Укажите полученные звёзды в составе общего количества, не прибавляя их второй раз.");
+  another.append(typeLabel,extraStars,extraLink,extraKind,help,totalHelp);area.append(checkLabel,another);evidence.append(area);
+  function sync(){
+   const on=check.checked,isEvent=type.value==="event";
+   another.hidden=!on;type.disabled=!on;type.required=on;
+   const stars=$("extra-stars"),link=$("extra-link"),kind=$("extra-kind");
+   for(const input of [stars,link]){input.required=on;input.disabled=!on}
+   kind.required=on&&!isEvent;kind.disabled=!on||isEvent;extraKind.hidden=isEvent;
+   extraLink.firstChild.textContent=isEvent?"Ссылка на мероприятие":"Ссылка на дополнительную работу";
+   link.placeholder=isEvent?NEWS_URL+"/…":"https://...";
+   help.hidden=!isEvent;
+   if(on&&isEvent)validateNewsInput(link);else link.setCustomValidity("");
+  }
+  check.addEventListener("change",sync);type.addEventListener("change",()=>{$("extra-link").value="";sync()});$("extra-link").addEventListener("input",sync);sync();
+
  }
  $("promotion-output").value="";$("copy-promotion").disabled=true;
 }
 $("department").addEventListener("change",refreshRanks);$("current-rank").addEventListener("change",refreshRequirements);
 const line="-----------------------------------------------  Рапорт   -----------------------------------------------------";
 const border="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
-const hosts="Pixsafe / Fotora / Yapix / Imgur / Google Диск / Яндекс Диск";
-function recipients(dept){return departments[dept].recipients.map(id=>"<@&"+id+">").join(" ")}
+const hosts="Pixsafe / Fotora / Imgur / Google Диск / Яндекс Диск";
+// Discord messages have no alignment markup. Figure spaces preserve a visual indent.
+const centeredTitle=" ".repeat(18)+"На рассмотрение заявки на повышении в должности";
+const extraLines=extra=>extra?["","В том числе за дополнительную работу:",`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`]:[];
+function recipients(dept){return departments[dept].recipients.map(id=>"<@&"+id+">").join("\n")}
 function promotionText(data){
- const {dept,current,name,passport,date,signature,links,stars,starLink,extra}=data;
+ const {dept,current,name,passport,date,signature,links,events=[],stars,starLink,extra}=data;
  const from=formatRank(ranks[current]),to=formatRank(ranks[current+1]);
  const who=recipients(dept);
- if(dept==="academy")return [line,"На рассмотрение заявки на повышении в должности","",`Кому: ${who}`,"",`От: Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, находящийся в должности ${from} Департамента Управления Персоналом ГКУ "ЦОДД", прошу рассмотреть мой рапорт о повышении в должности с ${from} на ${to}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю фиксацию выполненной работы: ссылки на материалы (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- if(dept==="dod")return [border,"РАПОРТ","о рассмотрении заявки на повышение в должности",border,"",`Кому: ${who}`,"",`От: ${from}, ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении в должности «${to}».`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...(extra?["","В том числе за дополнительную работу:",`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`]:[]),"",`С уважением, ${name}, ${from}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- return [line,"На рассмотрение заявки на повышении в должности","",`Кому: ${who}`,"",`От: Должность: ${from}`,`ФИ: ${name}`,"",`Я, "${name}", с номером паспорта "${passport}" Департамента Технического Надзора ГКУ "ЦОДД" прошу рассмотреть мой рапорт о повышении на должность "${to}". Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь далее выполнять свои должностные обязанности и поставленные мне задачи в штатном режиме.`,"",`К рапорту прилагаю фиксацию выполненной работы: ${stars} ⭐ - ${starLink} (фотохостинги: ${hosts}):`,"",`С уважением, ${name}, ${from}.`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, находящийся в должности ${from} Департамента Управления Персоналом ГКУ "ЦОДД", прошу рассмотреть мой рапорт о повышении в должности с ${from} на ${to}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю фиксацию выполненной работы: ссылки на материалы (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="dod")return [border," ".repeat(32)+"РАПОРТ"," ".repeat(14)+"о рассмотрении заявки на повышение в должности",border,"","Кому:",who,"",`От: ${from}, ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении в должности «${to}».`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extra),"",`С уважением, ${name}, ${from}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,"",`Я, "${name}", с номером паспорта "${passport}" Департамента Технического Надзора ГКУ "ЦОДД" прошу рассмотреть мой рапорт о повышении на должность "${to}". Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь далее выполнять свои должностные обязанности и поставленные мне задачи в штатном режиме.`,"",`К рапорту прилагаю фиксацию выполненной работы: ${stars} ⭐ - ${starLink} (фотохостинги: ${hosts}):`,...extraLines(extra),"",`С уважением, ${name}, ${from}.`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
 }
-$("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],stars,starLink,extra;if(dept==="academy"){links=academyRequirements[current].map((_,i)=>$("evidence-"+i).value.trim())}else{stars=$("stars").value;starLink=$("star-link").value.trim();if(dept==="dod"&&$("include-extra").checked)extra={stars:$("extra-stars").value,link:$("extra-link").value.trim(),kind:$("extra-kind").value.trim()}}$("promotion-output").value=promotionText({dept,current,name,passport,signature,date,links,stars,starLink,extra});$("copy-promotion").disabled=false;toast("Рапорт сформирован")});
+$("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],events=[],stars,starLink,extra;if(dept==="academy"){
+ links=academyRequirements[current].map((_,i)=>$("evidence-"+i).value.trim());
+ events=academyRequirements[current].map((_,i)=>i).filter(i=>$("evidence-mode-"+i)?.value==="event");
+ if(events.some(i=>!newsMessageLink(links[i]))){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
+ }else{
+ stars=$("stars").value;starLink=$("star-link").value.trim();
+ if($("include-extra").checked){
+  const isEvent=$("extra-type").value==="event";
+  extra={stars:$("extra-stars").value,link:$("extra-link").value.trim(),kind:isEvent?"Участие в мероприятии из раздела «Новости»":$("extra-kind").value.trim()};
+  if(isEvent&&!newsMessageLink(extra.link)){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
+ }
+ }$("promotion-output").value=promotionText({dept,current,name,passport,signature,date,links,events,stars,starLink,extra});$("copy-promotion").disabled=false;toast("Рапорт сформирован")});
 $("copy-promotion").addEventListener("click",()=>copyText($("promotion-output").value));
 $("promotion-output").addEventListener("input",()=>{$("copy-promotion").disabled=!$("promotion-output").value.trim()});
 $("reset-promotion").addEventListener("click",()=>{$("promotion-form").reset();$("date").value=localDate();refreshRanks();toast("Форма очищена")});

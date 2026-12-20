@@ -26,7 +26,7 @@ const academyRequirements=[
  ["Сдать экзамен по ФЗ об организации дорожного движения № 99","Экзамен по ФЗ об организации дорожного движения №99"],
  ["Пройти лекцию и сдать экзамен по правилам поставок","Лекция и экзамен по правилам поставок"],
  ["Пройти лекцию и сдать экзамен по криминальным событиям","Лекция и экзамен по криминальным событиям"],
- ["Провести патруль 60 минут с отписками в рацию каждые 10 минут с сотрудником ЦОДД в должности не ниже младшего инспектора [3]","Патруль 60 минут"]
+ ["Провести патруль 60 минут с отписками в рацию каждые 10 минут с сотрудником ЦОДД в должности не ниже Младшего инспектора [3]","Патруль 60 минут"]
  ]
 ];
 const NEWS_URL="https://discord.com/channels/1423685511364481074/1423686006829224026";
@@ -52,8 +52,8 @@ function validateNewsInput(input){return validateChannelInput(input,NEWS_URL,"Н
 
 const starThresholds={2:1500,3:2500,4:5000,5:7000};
 const formatRank=rank=>rank==="Стажёр"?"Стажер":rank;
-// Decline every rank explicitly; job titles in running text use lowercase.
-const rankGenitive=["стажёра","помощника инспектора","младшего инспектора","инспектора","старшего инспектора","ведущего инспектора","главного инспектора"];
+// Decline every rank explicitly; use the requested initial capital in rank names.
+const rankGenitive=["Стажёра","Помощника инспектора","Младшего инспектора","Инспектора","Старшего инспектора","Ведущего инспектора","Главного инспектора"];
 
 function optionList(el,items,selected){el.replaceChildren();items.forEach(item=>{const option=document.createElement("option");option.value=String(item.value);option.textContent=item.label;el.append(option)});if(selected!==undefined)el.value=String(selected)}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
@@ -295,47 +295,78 @@ function refreshRequirements(){const dept=$("department").value,current=Number($
   const area=el("div","additionals"),checkLabel=el("label","check"),check=el("input");
   check.type="checkbox";check.id="include-extra";checkLabel.append(check,document.createTextNode("Есть дополнительная работа"));
   const another=el("div");another.id="promo-extra";another.hidden=true;
-  const typeLabel=el("label","","Вид дополнительной работы"),type=el("select");type.id="extra-type";
-  optionList(type,[{value:"event",label:"Участие в мероприятии из «Новостей»"},{value:"other",label:"Другая дополнительная работа"}]);typeLabel.append(type);
-  const extraStars=labelInput("Звёзды за дополнительную работу","extra-stars",{type:"number",min:0,step:1,placeholder:"Например, 300"});
-  const extraLink=labelInput("Ссылка на мероприятие","extra-link",{type:"url",placeholder:NEWS_URL+"/…"});
-  const extraKind=labelInput("Описание дополнительной работы","extra-kind",{placeholder:"Укажите вид работы"});
-  const help=newsHelp("За участие в мероприятиях начисляются дополнительные звёзды. Скопируйте ссылку на сообщение из раздела");
+  const list=el("div","extra-work-list");list.id="extra-work-list";
+  const add=el("button","secondary add-extra-work","+ Добавить дополнительную работу");add.type="button";add.id="add-extra-work";
   const totalHelp=el("p","news-help","Укажите полученные звёзды в составе общего количества, не прибавляя их второй раз.");
-  another.append(typeLabel,extraStars,extraLink,extraKind,help,totalHelp);area.append(checkLabel,another);evidence.append(area);
-  function sync(){
-   const on=check.checked,isEvent=type.value==="event";
-   another.hidden=!on;type.disabled=!on;type.required=on;
-   const stars=$("extra-stars"),link=$("extra-link"),kind=$("extra-kind");
-   for(const input of [stars,link]){input.required=on;input.disabled=!on}
-   kind.required=on&&!isEvent;kind.disabled=!on||isEvent;extraKind.hidden=isEvent;
-   extraLink.firstChild.textContent=isEvent?"Ссылка на мероприятие":"Ссылка на дополнительную работу";
-   link.placeholder=isEvent?NEWS_URL+"/…":"https://...";
-   help.hidden=!isEvent;
-   if(on&&isEvent)validateNewsInput(link);else link.setCustomValidity("");
+  const total=el("p","extra-work-total");total.id="extra-work-total";total.setAttribute("aria-live","polite");
+  another.append(list,add,total,totalHelp);area.append(checkLabel,another);evidence.append(area);
+  const rows=[];let serial=0;
+  function refreshNumbers(){
+   rows.forEach((item,index)=>{item.heading.textContent="Дополнительная работа "+(index+1);item.remove.setAttribute("aria-label","Удалить дополнительную работу "+(index+1));});
+   const sum=rows.reduce((n,item)=>n+(Number(item.stars.value)||0),0);
+   total.textContent="Звёзды за дополнительную работу: "+sum.toLocaleString("ru-RU")+" ⭐";
   }
-  check.addEventListener("change",sync);type.addEventListener("change",()=>{$("extra-link").value="";sync()});$("extra-link").addEventListener("input",sync);sync();
+  function sync(){
+   const on=check.checked;
+   another.hidden=!on;add.disabled=!on;
+   rows.forEach(item=>item.sync());
+   refreshNumbers();
+  }
+  function addExtraWork(){
+   const id=++serial,row=el("div","extra-work"),head=el("div","extra-work-head"),heading=el("strong"),remove=el("button","secondary small","Удалить");
+   remove.type="button";head.append(heading,remove);
+   const typeLabel=el("label","","Вид дополнительной работы"),type=el("select");type.id="extra-type-"+id;type.dataset.extraField="type";
+   optionList(type,[{value:"event",label:"Участие в мероприятии из «Новостей»"},{value:"other",label:"Другая дополнительная работа"}]);typeLabel.append(type);
+   const extraStars=labelInput("Звёзды за дополнительную работу","extra-stars-"+id,{type:"number",min:0,step:1,placeholder:"Например, 300"});
+   const extraLink=labelInput("Ссылка на мероприятие","extra-link-"+id,{type:"url",placeholder:NEWS_URL+"/…"});
+   const extraKind=labelInput("Описание дополнительной работы","extra-kind-"+id,{placeholder:"Укажите вид работы"});
+   const stars=extraStars.querySelector("input"),link=extraLink.querySelector("input"),kind=extraKind.querySelector("input");
+   stars.dataset.extraField="stars";link.dataset.extraField="link";kind.dataset.extraField="kind";
+   const help=newsHelp("За участие в мероприятиях начисляются дополнительные звёзды. Скопируйте ссылку на сообщение из раздела");
+   function syncRow(){
+    const on=check.checked,isEvent=type.value==="event";
+    type.disabled=!on;type.required=on;remove.disabled=!on;
+    for(const input of [stars,link]){input.required=on;input.disabled=!on;}
+    kind.required=on&&!isEvent;kind.disabled=!on||isEvent;extraKind.hidden=isEvent;
+    extraLink.firstChild.textContent=isEvent?"Ссылка на мероприятие":"Ссылка на дополнительную работу";
+    link.placeholder=isEvent?NEWS_URL+"/…":"https://...";
+    help.hidden=!isEvent;
+    if(on&&isEvent)validateNewsInput(link);else link.setCustomValidity("");
+   }
+   const item={row,heading,remove,stars,sync:syncRow};
+   type.addEventListener("change",()=>{link.value="";syncRow()});link.addEventListener("input",syncRow);stars.addEventListener("input",refreshNumbers);
+   remove.addEventListener("click",()=>{
+    if(!check.checked)return;
+    const index=rows.indexOf(item);if(index<0)return;
+    rows.splice(index,1);row.remove();
+    if(!rows.length)check.checked=false;
+    sync();
+   });
+   row.append(head,typeLabel,extraStars,extraLink,extraKind,help);
+   rows.push(item);list.append(row);sync();
+  }
+  check.addEventListener("change",()=>{if(check.checked&&!rows.length)addExtraWork();else sync()});
+  add.addEventListener("click",()=>{if(check.checked)addExtraWork()});sync();
 
  }
  $("promotion-output").value="";$("copy-promotion").disabled=true;
 }
 $("department").addEventListener("change",refreshRanks);$("current-rank").addEventListener("change",refreshRequirements);
 const line="-----------------------------------------------  Рапорт   -----------------------------------------------------";
-const border="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
 const hosts="Pixsafe / Fotora / Imgur / Google Диск / Яндекс Диск";
 // Discord messages have no alignment markup. Figure spaces preserve a visual indent.
 const centeredTitle=" ".repeat(18)+"На рассмотрение заявки на повышение в должности";
-const extraLines=extra=>extra?["","В том числе за дополнительную работу:",`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`]:[];
+const extraLines=extras=>extras?.length?["","В том числе за дополнительную работу:",...extras.flatMap(extra=>[`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`])]:[];
 function recipients(dept){return departments[dept].recipients.map(id=>"<@&"+id+">").join("\n")}
 function promotionText(data){
- const {dept,current,name,passport,date,signature,links,events=[],stars,starLink,extra}=data;
- const from=ranks[current],fromGen=rankGenitive[current],toGen=rankGenitive[current+1],fromNom=from.toLowerCase();
+ const {dept,current,name,passport,date,signature,links,events=[],stars,starLink,extras=[]}=data;
+ const from=ranks[current],fromGen=rankGenitive[current],toGen=rankGenitive[current+1],fromNom=from;
  const who=recipients(dept);
- if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, занимающий должность ${fromGen} в Департаменте управления персоналом ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю ссылки, подтверждающие выполнение требований (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- if(dept==="dod")return [border," ".repeat(32)+"РАПОРТ"," ".repeat(14)+"о рассмотрении заявки на повышение в должности",border,"","Кому:",who,"",`От: ${from}, ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}.`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extra),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента технического надзора ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю подтверждение выполненной работы: ${stars} ⭐ — ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extra),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, занимающий должность ${fromGen} в Департаменте управления персоналом ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю ссылки, подтверждающие выполнение требований (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="dod")return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}.`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extras),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента технического надзора ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю подтверждение выполненной работы: ${stars} ⭐ — ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extras),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
 }
-$("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],events=[],stars,starLink,extra;if(dept==="academy"){
+$("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],events=[],stars,starLink,extras=[];if(dept==="academy"){
  links=academyRequirements[current].map((_,i)=>$("evidence-"+i).value.trim());
  events=academyRequirements[current].map((_,i)=>i).filter(i=>$("evidence-mode-"+i)?.value==="event");
  if(events.some(i=>!newsMessageLink(links[i]))){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
@@ -344,11 +375,16 @@ $("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=
  }else{
  stars=$("stars").value;starLink=$("star-link").value.trim();
  if($("include-extra").checked){
-  const isEvent=$("extra-type").value==="event";
-  extra={stars:$("extra-stars").value,link:$("extra-link").value.trim(),kind:isEvent?"Участие в мероприятии из раздела «Новости»":$("extra-kind").value.trim()};
-  if(isEvent&&!newsMessageLink(extra.link)){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
+  for(const row of $("extra-work-list").querySelectorAll(".extra-work")){
+   const field=name=>row.querySelector('[data-extra-field="'+name+'"]');
+   const isEvent=field("type").value==="event";
+   const extra={stars:field("stars").value,link:field("link").value.trim(),kind:isEvent?"Участие в мероприятии из раздела «Новости»":field("kind").value.trim()};
+   if(isEvent&&!newsMessageLink(extra.link)){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
+   if(!extra.kind){toast("Укажите описание дополнительной работы.");return}
+   extras.push(extra);
+  }
  }
- }$("promotion-output").value=promotionText({dept,current,name,passport,signature,date,links,events,stars,starLink,extra});$("copy-promotion").disabled=false;toast("Рапорт сформирован")});
+ }$("promotion-output").value=promotionText({dept,current,name,passport,signature,date,links,events,stars,starLink,extras});$("copy-promotion").disabled=false;toast("Рапорт сформирован")});
 $("copy-promotion").addEventListener("click",()=>copyText($("promotion-output").value));
 $("promotion-output").addEventListener("input",()=>{$("copy-promotion").disabled=!$("promotion-output").value.trim()});
 $("reset-promotion").addEventListener("click",()=>{$("promotion-form").reset();$("date").value=localDate();refreshRanks();toast("Форма очищена")});

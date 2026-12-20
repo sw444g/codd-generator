@@ -42,3 +42,11 @@
 .news-help a{color:var(--green-strong);text-underline-offset:2px}
 footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;text-align:left}
 .author-credit{font-size:12px;color:var(--muted);white-space:nowrap;margin-left:auto}
+
+.extra-work-list{display:grid;gap:12px}
+.extra-work{display:grid;gap:12px;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--surface)}
+.extra-work-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.extra-work-head strong{font-size:14px}
+.extra-work-head .small{color:var(--danger)}
+.add-extra-work{width:100%;color:var(--green-strong);border-style:dashed}
+.extra-work-total{font-size:14px;color:var(--green-strong);font-weight:600}

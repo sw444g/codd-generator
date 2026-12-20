@@ -20,29 +20,41 @@ const academyRequirements=[
  ["Прочитать лекцию и сдать экзамен по Внутреннему уставу ГКУ ЦОДД","Экзамен по Внутреннему уставу ГКУ ЦОДД"],
  ["Сдать экзамен по Правилам дорожного движения","Экзамен по Правилам дорожного движения"],
  ["Отстоять пост 60 минут с отписками в рацию каждые 10 минут","Пост 60 минут"],
- ["Пройти Главный Экзамен ГКУ ЦОДД","Главный экзамен ГКУ ЦОДД"]
+ ["Пройти главный экзамен ГКУ ЦОДД (ссылка на сообщение из канала «отчёт-лекции»)","Главный экзамен ГКУ ЦОДД"]
  ],
  [
- ["Сдать экзамен по ФЗ об организации дорожного движения №99","Экзамен по ФЗ об организации дорожного движения №99"],
+ ["Сдать экзамен по ФЗ об организации дорожного движения № 99","Экзамен по ФЗ об организации дорожного движения №99"],
  ["Пройти лекцию и сдать экзамен по правилам поставок","Лекция и экзамен по правилам поставок"],
  ["Пройти лекцию и сдать экзамен по криминальным событиям","Лекция и экзамен по криминальным событиям"],
- ["Провести патруль 60 минут с отписками в рацию каждые 10 минут, с любым сотрудником ЦОДД от должности Младший инспектор [3]","Патруль 60 минут"]
+ ["Провести патруль 60 минут с отписками в рацию каждые 10 минут с сотрудником ЦОДД в должности не ниже младшего инспектора [3]","Патруль 60 минут"]
  ]
 ];
 const NEWS_URL="https://discord.com/channels/1423685511364481074/1423686006829224026";
-function newsMessageLink(value){
- try{const u=new URL(value);return u.protocol==="https:"&&["discord.com","www.discord.com","discordapp.com"].includes(u.hostname)&&/^\/channels\/1423685511364481074\/1423686006829224026\/\d+\/?$/.test(u.pathname)}catch{return false}
+const LECTURES_URL="https://discord.com/channels/1423685511364481074/1423686185305378836";
+function discordMessageLink(value,channel){
+ try{
+  const u=new URL(value),channelPath=new URL(channel).pathname;
+  return u.protocol==="https:"&&["discord.com","www.discord.com","discordapp.com"].includes(u.hostname)&&u.pathname.startsWith(channelPath+"/")&&/^\d+\/?$/.test(u.pathname.slice(channelPath.length+1))
+ }catch{return false}
 }
-function newsHelp(text){
- const p=el("p","news-help",text+" ");const a=el("a","","Новости");a.href=NEWS_URL;a.target="_blank";a.rel="noopener noreferrer";p.append(a,document.createTextNode("."));return p
+const newsMessageLink=value=>discordMessageLink(value,NEWS_URL);
+const lectureMessageLink=value=>discordMessageLink(value,LECTURES_URL);
+function channelHelp(text,url,name){
+ const p=el("p","news-help",text+" ");const a=el("a","",name);a.href=url;a.target="_blank";a.rel="noopener noreferrer";p.append(a,document.createTextNode("."));return p
 }
-function validateNewsInput(input){
- const valid=!input.value.trim()||newsMessageLink(input.value.trim());
- input.setCustomValidity(valid?"":"Вставьте ссылку на конкретное сообщение из раздела «Новости».");
+function newsHelp(text){return channelHelp(text,NEWS_URL,"Новости")}
+function validateChannelInput(input,url,name){
+ const valid=!input.value.trim()||discordMessageLink(input.value.trim(),url);
+ input.setCustomValidity(valid?"":`Вставьте ссылку на конкретное сообщение из канала «${name}».`);
  return valid
 }
+function validateNewsInput(input){return validateChannelInput(input,NEWS_URL,"Новости")}
+
 const starThresholds={2:1500,3:2500,4:5000,5:7000};
 const formatRank=rank=>rank==="Стажёр"?"Стажер":rank;
+// Decline every rank explicitly; job titles in running text use lowercase.
+const rankGenitive=["стажёра","помощника инспектора","младшего инспектора","инспектора","старшего инспектора","ведущего инспектора","главного инспектора"];
+
 function optionList(el,items,selected){el.replaceChildren();items.forEach(item=>{const option=document.createElement("option");option.value=String(item.value);option.textContent=item.label;el.append(option)});if(selected!==undefined)el.value=String(selected)}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 let toastTimeout;
@@ -251,7 +263,15 @@ function refreshRequirements(){const dept=$("department").value,current=Number($
   req.append(el("b","","Требования для повышения"));const ol=el("ol");
   academyRequirements[current].forEach(([requirement,label],i)=>{
    const replaceable=label==="Пост 60 минут"||label==="Патруль 60 минут";
-   ol.append(el("li","",requirement+(replaceable?" или участие в мероприятии из раздела «Новости».":"")));
+   ol.append(el("li","",requirement+(replaceable?" или принять участие в мероприятии из раздела «Новости».":"")));
+   if(label==="Главный экзамен ГКУ ЦОДД"){
+    const group=el("div","event-option");
+    const linkLabel=labelInput(`${i+1}. ${label} — ссылка на сообщение`,"evidence-"+i,{type:"url",placeholder:LECTURES_URL+"/…",required:true});
+    const input=linkLabel.querySelector("input");
+    input.addEventListener("input",()=>validateChannelInput(input,LECTURES_URL,"отчёт-лекции"));
+    group.append(linkLabel,channelHelp("Скопируйте ссылку на сообщение о сдаче главного экзамена из канала",LECTURES_URL,"отчёт-лекции"));
+    evidence.append(group);return
+   }
    if(!replaceable){evidence.append(labelInput(`${i+1}. ${label}`,"evidence-"+i,{type:"url",placeholder:"https://...",required:true}));return}
    const group=el("div","event-option"),choiceLabel=el("label","",`${i+1}. ${label} или мероприятие`),choice=el("select");choice.id="evidence-mode-"+i;
    optionList(choice,[{value:"duty",label},{value:"event",label:"Участие в мероприятии"}]);choiceLabel.append(choice);
@@ -304,21 +324,23 @@ const line="-----------------------------------------------  Рапорт   ----
 const border="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
 const hosts="Pixsafe / Fotora / Imgur / Google Диск / Яндекс Диск";
 // Discord messages have no alignment markup. Figure spaces preserve a visual indent.
-const centeredTitle=" ".repeat(18)+"На рассмотрение заявки на повышении в должности";
+const centeredTitle=" ".repeat(18)+"На рассмотрение заявки на повышение в должности";
 const extraLines=extra=>extra?["","В том числе за дополнительную работу:",`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`]:[];
 function recipients(dept){return departments[dept].recipients.map(id=>"<@&"+id+">").join("\n")}
 function promotionText(data){
  const {dept,current,name,passport,date,signature,links,events=[],stars,starLink,extra}=data;
- const from=formatRank(ranks[current]),to=formatRank(ranks[current+1]);
+ const from=ranks[current],fromGen=rankGenitive[current],toGen=rankGenitive[current+1],fromNom=from.toLowerCase();
  const who=recipients(dept);
- if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, находящийся в должности ${from} Департамента Управления Персоналом ГКУ "ЦОДД", прошу рассмотреть мой рапорт о повышении в должности с ${from} на ${to}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю фиксацию выполненной работы: ссылки на материалы (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- if(dept==="dod")return [border," ".repeat(32)+"РАПОРТ"," ".repeat(14)+"о рассмотрении заявки на повышение в должности",border,"","Кому:",who,"",`От: ${from}, ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении в должности «${to}».`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extra),"",`С уважением, ${name}, ${from}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,"",`Я, "${name}", с номером паспорта "${passport}" Департамента Технического Надзора ГКУ "ЦОДД" прошу рассмотреть мой рапорт о повышении на должность "${to}". Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь далее выполнять свои должностные обязанности и поставленные мне задачи в штатном режиме.`,"",`К рапорту прилагаю фиксацию выполненной работы: ${stars} ⭐ - ${starLink} (фотохостинги: ${hosts}):`,...extraLines(extra),"",`С уважением, ${name}, ${from}.`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, занимающий должность ${fromGen} в Департаменте управления персоналом ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю ссылки, подтверждающие выполнение требований (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="dod")return [border," ".repeat(32)+"РАПОРТ"," ".repeat(14)+"о рассмотрении заявки на повышение в должности",border,"","Кому:",who,"",`От: ${from}, ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}.`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extra),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ return [line,centeredTitle,"","Кому:",who,"",`От: Должность: ${from}`,`ФИ: ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента технического надзора ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю подтверждение выполненной работы: ${stars} ⭐ — ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extra),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
 }
 $("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],events=[],stars,starLink,extra;if(dept==="academy"){
  links=academyRequirements[current].map((_,i)=>$("evidence-"+i).value.trim());
  events=academyRequirements[current].map((_,i)=>i).filter(i=>$("evidence-mode-"+i)?.value==="event");
  if(events.some(i=>!newsMessageLink(links[i]))){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
+ const examIndex=academyRequirements[current].findIndex(([,label])=>label==="Главный экзамен ГКУ ЦОДД");
+ if(examIndex!==-1&&!lectureMessageLink(links[examIndex])){toast("Укажите ссылку на сообщение из канала «отчёт-лекции».");return}
  }else{
  stars=$("stars").value;starLink=$("star-link").value.trim();
  if($("include-extra").checked){

@@ -146,12 +146,12 @@ $("sound-test").addEventListener("click",()=>{
 updateSoundControls();
 
 function equipmentRule(mode,rank,location){
- if(mode==="post")return Number(rank)>=4?3:Number(location)===2?1:2;
+ if(mode==="post")return Number(location)===2?1:Number(rank)>=4?3:2;
  if(mode==="patrol")return Number(rank)>=4?3:2;
  return null;
 }
 const uniformInfo={
- 1:{title:"Первая форма",context:"Для поста «Холл»"},
+ 1:{title:"Первая форма (офисная)",context:"Для поста «Холл»"},
  2:{title:"Вторая форма",context:"Пост вне холла / обычный патруль"},
  3:{title:"Третья форма (с фуражкой)",context:"Старший инспектор и выше"}
 };

@@ -51,6 +51,7 @@ function validateChannelInput(input,url,name){
 function validateNewsInput(input){return validateChannelInput(input,NEWS_URL,"Новости")}
 
 const starThresholds={2:1500,3:2500,4:5000,5:7000};
+const totalPromotionStars=(base,additional=[])=>[base,...additional].reduce((sum,value)=>sum+(Number(value)||0),0);
 const formatRank=rank=>rank==="Стажёр"?"Стажер":rank;
 // Decline every rank explicitly; use the requested initial capital in rank names.
 const rankGenitive=["Стажёра","Помощника инспектора","Младшего инспектора","Инспектора","Старшего инспектора","Ведущего инспектора","Главного инспектора"];
@@ -290,22 +291,28 @@ function refreshRequirements(){const dept=$("department").value,current=Number($
   });req.append(ol)
  }else{
   const need=starThresholds[current];req.append(el("b","",`Необходимо: ${need.toLocaleString("ru-RU")} ⭐`),el("p","","Телефон → фракция → список участников → скрин количества звёзд."));
-  evidence.append(labelInput("Количество звёзд","stars",{type:"number",min:0,step:1,placeholder:String(need),required:true}),labelInput("Ссылка на фиксацию","star-link",{type:"url",placeholder:"https://...",required:true}));
-  const warn=el("div","warning");warn.id="star-warning";warn.hidden=true;evidence.append(warn);$("stars").addEventListener("input",()=>{const value=$("stars").value;warn.hidden=!value||Number(value)>=need;warn.textContent=`Для повышения требуется не менее ${need} звёзд.`});
+  evidence.append(labelInput("Количество звёзд за основную работу","stars",{type:"number",min:0,step:1,placeholder:String(need),required:true}),labelInput("Ссылка на фиксацию","star-link",{type:"url",placeholder:"https://...",required:true}));
+  const warn=el("div","warning");warn.id="star-warning";warn.hidden=true;warn.setAttribute("aria-live","polite");
   const area=el("div","additionals"),checkLabel=el("label","check"),check=el("input");
   check.type="checkbox";check.id="include-extra";checkLabel.append(check,document.createTextNode("Есть дополнительная работа"));
   const another=el("div");another.id="promo-extra";another.hidden=true;
   const list=el("div","extra-work-list");list.id="extra-work-list";
   const add=el("button","secondary add-extra-work","+ Добавить дополнительную работу");add.type="button";add.id="add-extra-work";
-  const totalHelp=el("p","news-help","Укажите полученные звёзды в составе общего количества, не прибавляя их второй раз.");
+  const totalHelp=el("p","news-help","Дополнительные звёзды автоматически прибавляются к звёздам за основную работу.");
   const total=el("p","extra-work-total");total.id="extra-work-total";total.setAttribute("aria-live","polite");
-  another.append(list,add,total,totalHelp);area.append(checkLabel,another);evidence.append(area);
+  const grandTotal=el("p","extra-work-total");grandTotal.id="promotion-star-total";grandTotal.setAttribute("aria-live","polite");
+  another.append(list,add,total,totalHelp);area.append(checkLabel,another);evidence.append(area,grandTotal,warn);
   const rows=[];let serial=0;
   function refreshNumbers(){
    rows.forEach((item,index)=>{item.heading.textContent="Дополнительная работа "+(index+1);item.remove.setAttribute("aria-label","Удалить дополнительную работу "+(index+1));});
-   const sum=rows.reduce((n,item)=>n+(Number(item.stars.value)||0),0);
+   const base=$("stars").value,additional=check.checked?rows.map(item=>item.stars.value):[];
+   const sum=totalPromotionStars(0,additional),combined=totalPromotionStars(base,additional);
    total.textContent="Звёзды за дополнительную работу: "+sum.toLocaleString("ru-RU")+" ⭐";
+   grandTotal.textContent="Всего звёзд: "+combined.toLocaleString("ru-RU")+" ⭐";
+   warn.hidden=(base===""&&additional.every(value=>value===""))||combined>=need;
+   warn.textContent=`Для повышения требуется не менее ${need.toLocaleString("ru-RU")} звёзд. Не хватает ${Math.max(0,need-combined).toLocaleString("ru-RU")}.`;
   }
+  $("stars").addEventListener("input",refreshNumbers);
   function sync(){
    const on=check.checked;
    another.hidden=!on;add.disabled=!on;
@@ -353,18 +360,20 @@ function refreshRequirements(){const dept=$("department").value,current=Number($
 }
 $("department").addEventListener("change",refreshRanks);$("current-rank").addEventListener("change",refreshRequirements);
 const line="-----------------------------------------------  Рапорт   -----------------------------------------------------";
-const hosts="Pixsafe / Fotora / Imgur / Google Диск / Яндекс Диск";
 // Discord messages have no alignment markup. Figure spaces preserve a visual indent.
 const centeredTitle=" ".repeat(18)+"На рассмотрение заявки на повышение в должности";
-const extraLines=extras=>extras?.length?["","В том числе за дополнительную работу:",...extras.flatMap(extra=>[`— ${extra.stars} ⭐, ${extra.link}`,`(Вид дополнительной работы: ${extra.kind})`])]:[];
+const extraLines=extras=>extras?.length?["","За дополнительную работу:",...extras.flatMap(extra=>[
+ ...(extra.type==="event"?[]:[`(Вид дополнительной работы: ${extra.kind})`]),
+ `— ${extra.stars} ⭐, ${extra.link}`
+])]:[];
 function recipients(dept){return departments[dept].recipients.map(id=>"<@&"+id+">").join("\n")}
 function promotionText(data){
  const {dept,current,name,passport,date,signature,links,events=[],stars,starLink,extras=[]}=data;
  const from=ranks[current],fromGen=rankGenitive[current],toGen=rankGenitive[current+1],fromNom=from;
  const who=recipients(dept);
- if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, занимающий должность ${fromGen} в Департаменте управления персоналом ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю ссылки, подтверждающие выполнение требований (фотохостинги: ${hosts}):`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- if(dept==="dod")return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}.`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extras),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
- return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента технического надзора ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю подтверждение выполненной работы: ${stars} ⭐ — ${starLink} (фотохостинги: ${hosts}).`,...extraLines(extras),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="academy")return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, занимающий должность ${fromGen} в Департаменте управления персоналом ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю ссылки, подтверждающие выполнение требований:`,...academyRequirements[current].map((r,i)=>`${events.includes(i)?"Участие в мероприятии (вместо "+(r[1]==="Пост 60 минут"?"поста":"патруля")+")":r[1]} - ${links[i]}`),"",`С уважением, ${name}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ if(dept==="dod")return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,`Паспорт: ${passport}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента организации движения ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}.`,"","Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно исполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно выполнять должностные обязанности и поставленные задачи в штатном режиме.","","Приложение:",`Фиксация выполненной работы — ${stars} ⭐, ${starLink}`,...extraLines(extras),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
+ return [line,centeredTitle,"","Кому:",who,"","От:",`Должность: ${from}`,`ФИ: ${name}`,"",`Я, ${name}, паспорт № ${passport}, сотрудник Департамента технического надзора ГКУ «ЦОДД», прошу рассмотреть мой рапорт о повышении с должности ${fromGen} на должность ${toGen}. Считаю, что мой профессиональный опыт, достигнутые результаты и готовность к решению более сложных задач позволяют мне эффективно выполнять обязанности на новой должности. Обязуюсь и в дальнейшем добросовестно исполнять должностные обязанности и решать поставленные задачи в установленном порядке.`,"",`К рапорту прилагаю подтверждение выполненной работы: ${stars} ⭐ — ${starLink}`,...extraLines(extras),"",`С уважением, ${name}, ${fromNom}`,`Дата: ${date}`,`Подпись: ${signature}`].join("\n");
 }
 $("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=$("department").value,current=Number($("current-rank").value),name=$("full-name").value.trim(),passport=$("passport").value.trim(),signature=$("signature").value.trim(),date=$("date").value.split("-").reverse().join(".");if(!name||!passport||!signature){toast("Заполните ФИ, паспорт и подпись.");return}let links=[],events=[],stars,starLink,extras=[];if(dept==="academy"){
  links=academyRequirements[current].map((_,i)=>$("evidence-"+i).value.trim());
@@ -378,9 +387,9 @@ $("promotion-form").addEventListener("submit",e=>{e.preventDefault();const dept=
   for(const row of $("extra-work-list").querySelectorAll(".extra-work")){
    const field=name=>row.querySelector('[data-extra-field="'+name+'"]');
    const isEvent=field("type").value==="event";
-   const extra={stars:field("stars").value,link:field("link").value.trim(),kind:isEvent?"Участие в мероприятии из раздела «Новости»":field("kind").value.trim()};
+   const extra={type:isEvent?"event":"other",stars:field("stars").value,link:field("link").value.trim(),kind:isEvent?"":field("kind").value.trim()};
    if(isEvent&&!newsMessageLink(extra.link)){toast("Укажите ссылку на сообщение из раздела «Новости».");return}
-   if(!extra.kind){toast("Укажите описание дополнительной работы.");return}
+   if(!isEvent&&!extra.kind){toast("Укажите описание дополнительной работы.");return}
    extras.push(extra);
   }
  }
